@@ -13,7 +13,7 @@ export default class GridLayer {
     let color = tinycolor(unsafeColor);
     this._color = color;
     if (this.lines) {
-      this.lines.color = toRatioColor(color.toRgb());
+      this.lines.color = color.toRgb();
     }
     if (this.scene) {
       this.scene.renderFrame();
@@ -29,6 +29,7 @@ export default class GridLayer {
     if (!this.lines || !this.scene) return;
 
     this.lines.setLineWidth(newValue);
+    this.lines.isDirtyBuffer = true;
   }
 
   constructor() {
@@ -100,15 +101,31 @@ export default class GridLayer {
     let grid = this.grid;
     let lines = new WireCollection(grid.wayPointCount, {
       width: this._lineWidth,
-      allowColors: false,
+      allowColors: true,
       is3D: false
     });
-    grid.forEachWay(function(from, to) {
-      lines.add({from, to});
-    });
+
     let color = tinycolor(this._color).toRgb();
-    lines.color = toRatioColor(color);
+    let packed = packColor(color);
+    grid.forEachWay(function(from, to) {
+      lines.add({
+        from: {x: from.x, y: from.y, color: packed},
+        to: {x: to.x, y: to.y, color: packed}
+      });
+    });
     lines.id = this.id;
+
+    let currentColor = color;
+    Object.defineProperty(lines, 'color', {
+      configurable: true,
+      get() {
+        return toRatioColor(currentColor);
+      },
+      set(unsafeColor) {
+        currentColor = tinycolor(unsafeColor).toRgb();
+        setLinesColor(lines, currentColor);
+      }
+    });
 
     this.lines = lines;
   }
@@ -167,4 +184,27 @@ export default class GridLayer {
 
 function toRatioColor(c) {
   return {r: c.r/0xff, g: c.g/0xff, b: c.b/0xff, a: c.a}
+}
+
+// w-gl stores colors as packed uint32 in the same buffer as positions, in the
+// byte order (r, g, b, a) that its vertex shader reads back with `.abgr`.
+function packColor(rgb) {
+  return ((rgb.r << 24) | (rgb.g << 16) | (rgb.b << 8) | Math.round(rgb.a * 0xff)) >>> 0;
+}
+
+// Rewrites the per-vertex color of every line in the collection.
+function setLinesColor(lines, rgb) {
+  let colors = lines.colors;
+  if (!colors) return;
+
+  let packed = packColor(rgb);
+  let itemsPerLine = lines.itemsPerLine;
+  let fromOffset = lines.is3D ? 3 : 2;
+  let toOffset = itemsPerLine - 1;
+  for (let i = 0; i < lines.count; i++) {
+    let base = i * itemsPerLine;
+    colors[base + fromOffset] = packed;
+    colors[base + toOffset] = packed;
+  }
+  lines.isDirtyBuffer = true;
 }
