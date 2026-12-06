@@ -17,6 +17,7 @@ import * as wgl from 'w-gl';
 export default function createScene(canvas) {
   let scene = wgl.createScene(canvas);
   let lastLineColor = config.getDefaultLineColor();
+  let lastLineWidth = 1;
   scene.on('transform', triggerTransform);
   scene.on('append-child', triggerAdd);
   scene.on('remove-child', triggerRemove);
@@ -64,7 +65,7 @@ export default function createScene(canvas) {
      * match. If no matches found - returns undefined.
      */
     queryLayer,
-    
+
     getRenderer() {
       return scene;
     },
@@ -103,6 +104,24 @@ export default function createScene(canvas) {
     get lineColor() {
       let firstLayer = queryLayer();
       return (firstLayer && firstLayer.color) || lastLineColor;
+    },
+
+    /**
+     * Uniformly sets line width (in screen pixels) to all loaded grid layers.
+     * `1` is the fastest default (plain GL lines); anything else requires
+     * the ANGLE_instanced_arrays extension.
+     */
+    set lineWidth(newWidth) {
+      layers.forEach(layer => {
+        layer.lineWidth = newWidth;
+      });
+      lastLineWidth = newWidth;
+      bus.fire('line-width', newWidth);
+      sceneAPI.fire('line-width', newWidth);
+    },
+
+    get lineWidth() {
+      return lastLineWidth;
     },
 
     /**
@@ -155,7 +174,7 @@ export default function createScene(canvas) {
       console.error(e);
       layer.destroy();
     });
-  
+
     add(layer);
     return layer;
   }
@@ -175,6 +194,10 @@ export default function createScene(canvas) {
 
   function add(gridLayer) {
     if (layers.indexOf(gridLayer) > -1) return; // O(n).
+
+    if (gridLayer.lineWidth === 1) {
+      gridLayer.lineWidth = lastLineWidth;
+    }
 
     gridLayer.bindToScene(scene);
     layers.push(gridLayer);
@@ -222,7 +245,7 @@ export default function createScene(canvas) {
     if (e.shiftKey) {
       slowDownZoom = true;
       if (camera.setSpeed) camera.setSpeed(0.1);
-    } 
+    }
   }
 
   function onKeyUp(e) {

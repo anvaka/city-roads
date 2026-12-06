@@ -17,10 +17,17 @@
             </div>
           </div>
         </div>
+        <div class='row'>
+          <div class='col'>Thickness</div>
+          <div class='col thickness c-2'>
+            <input type='range' min='0' max='100' step='1' :value='lineWidthPosition' @input='updateLineWidthFromPosition($event.target.value)'>
+            <span class='thickness-value'>{{lineWidthLabel}}</span>
+          </div>
+        </div>
 
         <h3>Export</h3>
         <div class='row'>
-          <a href='#' @click.prevent='zazzleMugPrint()' class='col'>Onto a mug</a> 
+          <a href='#' @click.prevent='zazzleMugPrint()' class='col'>Onto a mug</a>
           <span class='col c-2'>
             Print what you see onto a mug. <br/>Get a unique gift of your favorite city.
           </span>
@@ -36,20 +43,20 @@
             </div>
         </div>
         <div class='row'>
-          <a href='#'  @click.prevent='toPNGFile' class='col'>As an image (.png)</a> 
+          <a href='#'  @click.prevent='toPNGFile' class='col'>As an image (.png)</a>
           <span class='col c-2'>
             Save the current screen as a raster image.
           </span>
         </div>
-        
+
         <div class='row'>
-          <a href='#'  @click.prevent='toSVGFile' class='col'>As a vector (.svg)</a> 
+          <a href='#'  @click.prevent='toSVGFile' class='col'>As a vector (.svg)</a>
           <span class='col c-2'>
             Save the current screen as a vector image.
           </span>
         </div>
         <div v-if='false' class='row'>
-          <a href='#' @click.prevent='toProtobuf' class='col'>To a .PBF file</a> 
+          <a href='#' @click.prevent='toProtobuf' class='col'>To a .PBF file</a>
           <span class='col c-2'>
             Save the current data as a protobuf message. For developer use only.
           </span>
@@ -61,8 +68,8 @@
           It downloads roads from OpenStreetMap and renders them with WebGL.
           </p>
           <p>
-           You can find the entire <a href='https://github.com/anvaka/city-roads'>source code here</a>. 
-           If you love this website you can also <a href='https://www.paypal.com/paypalme2/anvakos/3'>buy me a coffee</a> or 
+           You can find the entire <a href='https://github.com/anvaka/city-roads'>source code here</a>.
+           If you love this website you can also <a href='https://www.paypal.com/paypalme2/anvakos/3'>buy me a coffee</a> or
            <a href='https://www.patreon.com/anvaka'>support me on Patreon</a>, but you don't have to.
           </p>
           <p>
@@ -93,6 +100,9 @@ import bus from './lib/bus.js';
 import createOverlayManager from './createOverlayManager.js';
 import tinycolor from 'tinycolor2';
 
+const MIN_LINE_WIDTH = 0.25;
+const MAX_LINE_WIDTH = 8;
+
 class ColorLayer {
   constructor(name, color, callback) {
     this.name = name;
@@ -119,18 +129,28 @@ export default {
       settingsOpen: false,
       labelColor: config.getLabelColor().toRgb(),
       backgroundColor: config.getBackgroundColor().toRgb(),
+      lineWidth: 1,
       layers: []
     }
   },
   computed: {
     labelColorRGBA() {
       return toRGBA(this.labelColor);
+    },
+    lineWidthPosition() {
+      let span = MAX_LINE_WIDTH / MIN_LINE_WIDTH;
+      let position = 100 * Math.log(this.lineWidth / MIN_LINE_WIDTH) / Math.log(span);
+      return Math.round(Math.min(100, Math.max(0, position)));
+    },
+    lineWidthLabel() {
+      return Number(Number(this.lineWidth).toFixed(2)) + 'px';
     }
   },
   created() {
     bus.on('scene-transform', this.handleSceneTransform);
     bus.on('background-color', this.syncBackground);
     bus.on('line-color', this.syncLineColor);
+    bus.on('line-width', this.syncLineWidth);
     this.overlayManager = createOverlayManager();
   },
   beforeUnmount() {
@@ -140,6 +160,7 @@ export default {
     bus.off('scene-transform', this.handleSceneTransform);
     bus.off('background-color', this.syncBackground);
     bus.off('line-color', this.syncLineColor);
+    bus.off('line-width', this.syncLineWidth);
   },
   methods: {
     dispose() {
@@ -174,6 +195,7 @@ export default {
       this.scene.on('layer-removed', this.updateLayers);
 
       window.scene = this.scene;
+      this.scene.lineWidth = this.lineWidth;
 
       let gridLayer = new GridLayer();
       gridLayer.id = 'lines';
@@ -193,6 +215,7 @@ export default {
       this.showSettings = false;
       this.backgroundColor = config.getBackgroundColor().toRgb();
       this.labelColor = config.getLabelColor().toRgb();
+      this.lineWidth = 1;
 
       document.body.style.backgroundColor = config.getBackgroundColor().toRgbString();
       getCanvas().style.visibility = 'hidden';
@@ -202,7 +225,7 @@ export default {
       scene.saveToPNG(this.name)
     },
 
-    toSVGFile(e) { 
+    toSVGFile(e) {
       scene.saveToSVG(this.name)
     },
 
@@ -222,7 +245,7 @@ export default {
         let layerColor = tinycolor.fromRatio(layer.color);
         newLayers.push(new ColorLayer(name, layerColor, newColor => {
           this.zazzleLink = null;
-          layer.color = toRatioColor(newColor);
+          layer.color = newColor;
           renderer.renderFrame();
           this.scene.fire('color-change', layer);
         }));
@@ -235,14 +258,28 @@ export default {
 
       this.layers = newLayers;
 
-      function toRatioColor(c) {
-        return {r: c.r/0xff, g: c.g/0xff, b: c.b/0xff, a: c.a}
-      }
       this.zazzleLink = null;
     },
 
     syncLineColor() {
       this.updateLayers();
+    },
+
+    syncLineWidth(newWidth) {
+      this.lineWidth = newWidth;
+    },
+
+    updateLineWidth(value) {
+      this.lineWidth = Number(value);
+      if (this.scene) {
+        this.scene.lineWidth = this.lineWidth;
+      }
+    },
+
+    updateLineWidthFromPosition(position) {
+      let span = MAX_LINE_WIDTH / MIN_LINE_WIDTH;
+      let width = MIN_LINE_WIDTH * Math.pow(span, position / 100);
+      this.updateLineWidth(width.toFixed(2));
     },
 
     syncBackground(newBackground) {
@@ -393,6 +430,22 @@ function recordOpenClick(link) {
 
   .color-label {
     font-size: 12px;
+  }
+}
+
+.thickness {
+  display: flex;
+  align-items: center;
+
+  input {
+    flex: 1;
+    margin-left: 14px;
+  }
+
+  .thickness-value {
+    margin-left: 8px;
+    min-width: 40px;
+    text-align: right;
   }
 }
 

@@ -73,6 +73,18 @@ allLayers[1].color = 'rgb(255, 12, 43)'; // or a any other expression (rgb, hex,
 
 Clears the current scene, allowing you to start from scratch.
 
+### `scene.lineWidth`
+
+Sets the width of every road, in screen pixels. The default is `1`. Larger
+values use a different WebGL program and may not be supported on very old
+devices (the width silently falls back to `1`).
+
+``` js
+scene.lineWidth = 4; // make all roads 4px wide
+```
+
+Setting the value also applies to layers loaded afterwards.
+
 
 ### `scene.saveToPNG(fileName: string)`
 
